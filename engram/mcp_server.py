@@ -88,7 +88,42 @@ def _save_engine() -> None:
 
 # ── MCP Server ───────────────────────────────────────────────────
 
-server = Server("engram")
+INSTRUCTIONS = """\
+You have access to Engram, a persistent memory system that remembers \
+information across sessions. Use it proactively:
+
+WHEN TO REMEMBER (engram_remember):
+- User shares project decisions, architecture choices, or preferences
+- You discover important codebase patterns, conventions, or gotchas
+- A bug is fixed -- remember the root cause and solution
+- User corrects you or clarifies something -- remember the correction
+- Any fact the user would expect you to "just know" next time
+
+WHEN TO RECALL (engram_recall):
+- At the START of each session: recall memories relevant to the current \
+project or working directory to orient yourself
+- Before making architectural decisions: check if past decisions were recorded
+- When debugging: check if similar issues have been seen before
+- When the user asks "do you remember" or references past conversations
+- Always provide a context parameter describing the current situation \
+(e.g. "debugging auth service", "planning new feature", "code review") -- \
+this is what makes recall context-aware
+
+WHEN TO REFLECT (engram_reflect):
+- When the user asks for a summary of what you know
+- Periodically, to surface connections across different areas
+
+WHEN TO FORGET (engram_forget):
+- When the user says information is outdated or wrong
+- When a remembered fact has been superseded
+
+Be proactive. Don't wait for the user to ask you to remember -- if \
+something seems worth retaining for future sessions, store it. The memory \
+persists across sessions, so anything you remember now will be available \
+in every future conversation.\
+"""
+
+server = Server("engram", instructions=INSTRUCTIONS)
 
 
 @server.list_tools()
