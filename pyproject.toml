@@ -1,5 +1,5 @@
 [project]
-name = "engram-ai"
+name = "pyengram"
 version = "0.1.0"
 description = "Contextual memory for AI agents -- the same query returns different memories depending on context"
 requires-python = ">=3.10"
