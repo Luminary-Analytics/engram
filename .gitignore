@@ -29,6 +29,9 @@ Thumbs.db
 # Sentence-transformers model cache
 .cache/
 
+# Secrets
+PiPyRecoveryCodes/
+
 # Test/temp
 *.tmp
 .pytest_cache/

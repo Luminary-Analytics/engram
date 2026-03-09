@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -85,6 +86,7 @@ class MemoryEngine:
         self._memory_counter: int = 0
         self._decay_rate: float = 0.01  # strength lost per consolidation cycle
         self._strengthen_amount: float = 0.2  # strength gained per access
+        self._content_hashes: dict[str, str] = {}  # hash -> memory key (dedup)
 
     @property
     def world_model(self) -> WorldModel:
@@ -128,6 +130,10 @@ class MemoryEngine:
         (or uses explicit ones), and stores it in the world model
         with full contextual embeddings.
 
+        Exact-duplicate detection: if an auto-keyed memory with
+        identical content already exists, the existing memory is
+        strengthened instead of creating a duplicate.
+
         Args:
             content: The information to remember.
             source: Where this came from ("conversation", "observation", etc.)
@@ -140,6 +146,24 @@ class MemoryEngine:
             The created Memory object.
         """
         # Generate key
+        user_provided_key = key is not None
+
+        # Near-duplicate detection via content hash.
+        # Check before generating key so counter doesn't increment for dupes.
+        if not user_provided_key and self._memories:
+            content_hash = hashlib.sha256(content.encode()).hexdigest()
+            dup_key = self._content_hashes.get(content_hash)
+            if dup_key and dup_key in self._memories:
+                existing = self._memories[dup_key]
+                existing.last_accessed = time.time()
+                existing.access_count += 1
+                existing.strength = min(
+                    1.0, existing.strength + self._strengthen_amount
+                )
+                if tags:
+                    existing.tags.update(tags)
+                return existing
+
         if key is None:
             self._memory_counter += 1
             key = f"mem_{self._memory_counter:04d}"
@@ -155,7 +179,7 @@ class MemoryEngine:
             if not domains and activations:
                 domains = [activations[0].domain]
 
-        # Check if this memory updates an existing concept
+        # Check if this memory updates an existing concept (explicit key match)
         if key in self._memories:
             # Update existing memory -- track drift
             old_memory = self._memories[key]
@@ -190,7 +214,46 @@ class MemoryEngine:
         )
         self._memories[key] = memory
 
+        # Track content hash for dedup
+        if not user_provided_key:
+            content_hash = hashlib.sha256(content.encode()).hexdigest()
+            self._content_hashes[content_hash] = key
+
         return memory
+
+    # ── Batch ingest ──────────────────────────────────────────────
+
+    def ingest_batch(
+        self,
+        items: list[dict[str, Any]],
+        source: str = "batch",
+        default_tags: dict[str, Any] | None = None,
+    ) -> list[Memory]:
+        """Ingest multiple memories in a single call.
+
+        Each item should have at least a 'content' key.  Optional keys:
+        'source', 'key', 'domains', 'tags'.
+
+        Args:
+            items: List of dicts with memory data.
+            source: Default source if not specified per-item.
+            default_tags: Tags applied to every item (item tags override).
+
+        Returns:
+            List of created Memory objects.
+        """
+        memories: list[Memory] = []
+        for item in items:
+            tags = {**(default_tags or {}), **(item.get("tags", {}))}
+            mem = self.ingest(
+                content=item["content"],
+                source=item.get("source", source),
+                key=item.get("key"),
+                domains=item.get("domains"),
+                tags=tags,
+            )
+            memories.append(mem)
+        return memories
 
     # ── Recall ────────────────────────────────────────────────────
 
@@ -347,9 +410,12 @@ class MemoryEngine:
         if key not in self._memories:
             return False
 
+        # Remove content hash entry
+        mem = self._memories[key]
+        content_hash = hashlib.sha256(mem.content.encode()).hexdigest()
+        self._content_hashes.pop(content_hash, None)
+
         del self._memories[key]
-        # Note: the concept remains in the WorldModel but won't
-        # be returned by recall() since it's not in self._memories
         return True
 
     # ── Reflect ───────────────────────────────────────────────────
@@ -444,6 +510,73 @@ class MemoryEngine:
         insights.sort(key=lambda i: i.confidence, reverse=True)
         return insights
 
+    # ── Cross-engine recall ────────────────────────────────────────
+
+    @staticmethod
+    def recall_across(
+        engines: list[tuple[str, "MemoryEngine"]],
+        query: str,
+        context: str | None = None,
+        top_k: int = 5,
+    ) -> list[RecallResult]:
+        """Search across multiple MemoryEngine instances.
+
+        Each engine is tagged with a project name so results carry
+        attribution.
+
+        Args:
+            engines: List of (project_name, engine) tuples.
+            query: What to search for.
+            context: Conversational context for domain inference.
+            top_k: Total results to return (merged across engines).
+
+        Returns:
+            Merged list of RecallResult sorted by relevance * strength.
+        """
+        all_results: list[RecallResult] = []
+        for project_name, eng in engines:
+            results = eng.recall(query, context=context, top_k=top_k)
+            for r in results:
+                r.memory.tags["_source_project"] = project_name
+                r.explanation = f"[{project_name}] {r.explanation}"
+                all_results.append(r)
+
+        all_results.sort(
+            key=lambda r: r.relevance * r.memory.strength,
+            reverse=True,
+        )
+        return all_results[:top_k]
+
+    # ── Re-embedding ────────────────────────────────────────────
+
+    def reembed_all(self) -> dict:
+        """Re-embed all memories using the current model.
+
+        Call this after switching to a new embedding model to update
+        all existing memories to the new vector space.
+
+        Returns:
+            Summary dict with count and timing.
+        """
+        import time as _time
+
+        start = _time.time()
+        total = len(self._memories)
+
+        for key, memory in self._memories.items():
+            self._world_model.update_concept(key, description=memory.content)
+
+        # Clear stale domain layers (they were built with old embeddings)
+        stale_layers = [
+            k for k in self._world_model._store._layers
+            if k != "__base__"
+        ]
+        for layer in stale_layers:
+            del self._world_model._store._layers[layer]
+
+        elapsed = _time.time() - start
+        return {"reembedded": total, "elapsed_seconds": round(elapsed, 2)}
+
     # ── Diagnostics ───────────────────────────────────────────────
 
     def stats(self) -> dict:
@@ -514,9 +647,10 @@ class MemoryEngine:
 
         engine._memory_counter = data["memory_counter"]
         engine._memories = {}
+        engine._content_hashes = {}
 
         for key, md in data["memories"].items():
-            engine._memories[key] = Memory(
+            mem = Memory(
                 key=key,
                 content=md["content"],
                 source=md["source"],
@@ -527,5 +661,11 @@ class MemoryEngine:
                 strength=md["strength"],
                 tags=md.get("tags", {}),
             )
+            engine._memories[key] = mem
+
+            # Rebuild content hash index (only for auto-keyed memories)
+            if key.startswith("mem_"):
+                h = hashlib.sha256(md["content"].encode()).hexdigest()
+                engine._content_hashes[h] = key
 
         return engine

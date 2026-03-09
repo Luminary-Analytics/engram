@@ -142,8 +142,14 @@ def load(path: str | Path, model_name: str | None = None) -> WorldModel:
         manifest = json.load(f)
 
     # Determine embedding model
-    effective_model = model_name or manifest.get("model_name", "all-MiniLM-L6-v2")
+    saved_model = manifest.get("model_name", "all-MiniLM-L6-v2")
+    effective_model = model_name or saved_model
     wm = WM(model_name=effective_model)
+
+    # Flag when loading with a different model than what was saved
+    if model_name and model_name != saved_model:
+        wm._needs_reembed = True
+        wm._saved_model_name = saved_model
 
     # Load vectors
     npz = np.load(path / "embeddings.npz")

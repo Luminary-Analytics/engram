@@ -1,6 +1,6 @@
 [project]
 name = "pyengram"
-version = "0.1.0"
+version = "0.2.0"
 description = "Contextual memory for AI agents -- the same query returns different memories depending on context"
 requires-python = ">=3.10"
 license = "Apache-2.0"
@@ -33,6 +33,9 @@ all = ["fastapi>=0.100.0", "uvicorn>=0.20.0", "mcp>=1.0.0", "langchain-core>=0.1
 Homepage = "https://github.com/Luminary-Analytics/engram"
 Repository = "https://github.com/Luminary-Analytics/engram"
 Issues = "https://github.com/Luminary-Analytics/engram/issues"
+
+[project.scripts]
+engram = "engram.cli:main"
 
 [build-system]
 requires = ["setuptools>=68.0"]
