@@ -25,9 +25,9 @@ dependencies = [
 
 [project.optional-dependencies]
 server = ["fastapi>=0.100.0", "uvicorn>=0.20.0"]
-mcp = ["mcp>=1.0.0"]
+mcp = ["mcp>=1.26,<2"]
 langchain = ["langchain-core>=0.1.0"]
-all = ["fastapi>=0.100.0", "uvicorn>=0.20.0", "mcp>=1.0.0", "langchain-core>=0.1.0"]
+all = ["fastapi>=0.100.0", "uvicorn>=0.20.0", "mcp>=1.26,<2", "langchain-core>=0.1.0"]
 
 [project.urls]
 Homepage = "https://github.com/Luminary-Analytics/engram"

@@ -17,7 +17,7 @@ Engram understands context. "John" in a work context returns "leads the backend 
 Add Engram to Claude Code in one command:
 
 ```bash
-pip install pyengram
+python -m pip install "pyengram[mcp]" "mcp>=1.26,<2"
 claude mcp add engram -e ENGRAM_DATA_PATH=~/.engram/memory -- python -m engram.mcp_server --swe
 ```
 

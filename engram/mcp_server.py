@@ -7,7 +7,7 @@ The same query returns different memories depending on the current
 conversational context -- just like human memory.
 
 Setup (Claude Code):
-    pip install pyengram
+    python -m pip install "pyengram[mcp]" "mcp>=1.26,<2"
     claude mcp add engram -e ENGRAM_DATA_PATH=~/.engram/memory -- python -m engram.mcp_server --swe
 
     That's it. The project root is auto-detected from .git.
